@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0e0f13">
+<title>Reels → Maps</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root {
+    --bg: #0e0f13; --card: #171921; --card2: #1d2029; --border: #262a36;
+    --text: #e8eaf0; --muted: #8b90a0; --pink: #ff0050; --cyan: #00f2ea;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+         padding-bottom: env(safe-area-inset-bottom); }
+  body::before { content: ""; position: fixed; inset: -40% -20% auto; height: 70%;
+                 background: radial-gradient(ellipse at 30% 0%, rgba(255,0,80,.10), transparent 60%),
+                             radial-gradient(ellipse at 75% 0%, rgba(0,242,234,.08), transparent 60%);
+                 pointer-events: none; }
+  .wrap { position: relative; max-width: 720px; margin: 0 auto;
+          padding: calc(20px + env(safe-area-inset-top)) 16px 70px; }
+  header { display: flex; align-items: center; justify-content: space-between;
+           flex-wrap: wrap; gap: 10px; margin-bottom: 2px; }
+  h1 { font-size: 24px; margin: 0; letter-spacing: -.4px; }
+  h1 .grad { background: linear-gradient(90deg, var(--pink), var(--cyan));
+             -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--muted); font-size: 13px; margin: 2px 0 18px; }
+  .stepper { display: flex; gap: 5px; align-items: center; font-size: 12px; }
+  .crumb { display: flex; align-items: center; gap: 5px; color: var(--muted);
+           padding: 4px 9px; border-radius: 20px; border: 1px solid transparent; transition: all .3s; }
+  .crumb .dot { width: 17px; height: 17px; border-radius: 50%; display: inline-flex;
+                align-items: center; justify-content: center; font-size: 10px; font-weight: 700;
+                background: var(--card2); border: 1px solid var(--border); }
+  .crumb.active { color: var(--text); border-color: var(--border); background: var(--card); }
+  .crumb.active .dot { background: linear-gradient(135deg, var(--pink), var(--cyan)); border: 0; color: #fff; }
+  .crumb.done .dot { background: #1d3a2e; border-color: #2c5c46; color: #5ce8a4; }
+  .card { background: var(--card); border: 1px solid var(--border);
+          border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+  section.step { display: none; }
+  section.step.on { display: block; animation: fadeUp .45s ease; }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+  .stepnum { display: inline-flex; width: 24px; height: 24px; border-radius: 50%; flex: none;
+             background: linear-gradient(135deg, var(--pink), var(--cyan));
+             color: #fff; font-weight: 700; font-size: 13px;
+             align-items: center; justify-content: center; margin-right: 9px; }
+  h2 { font-size: 16px; margin: 0 0 12px; display: flex; align-items: center; }
+  h2 .spacer { flex: 1; }
+  .startover { background: none; border: 0; color: var(--muted); font-size: 12px; cursor: pointer; }
+  textarea { width: 100%; min-height: 100px; resize: vertical; background: var(--card2);
+             border: 1px solid var(--border); border-radius: 12px; color: var(--text);
+             padding: 12px; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+  textarea:focus, input:focus { outline: none; border-color: var(--cyan); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+  input[type=text] { background: var(--card2); border: 1px solid var(--border);
+                     border-radius: 10px; color: var(--text); padding: 10px 12px; font-size: 14px; }
+  #region { flex: 1; min-width: 150px; }
+  button.primary { border: 0; border-radius: 11px; padding: 12px 18px; font-weight: 650;
+                   font-size: 14px; cursor: pointer; color: #fff;
+                   background: linear-gradient(90deg, var(--pink), #c2158a);
+                   box-shadow: 0 4px 18px rgba(255, 0, 80, .25); }
+  button.primary:disabled { opacity: .4; box-shadow: none; }
+  button.alt { background: var(--card2); border: 1px solid var(--border); color: var(--text);
+               border-radius: 11px; padding: 11px 14px; font-weight: 550; font-size: 13px; cursor: pointer; }
+  .hint { color: var(--muted); font-size: 12px; }
+  .hint.found { color: var(--cyan); }
+  .hint.error { color: #ff7898; }
+  .filebtn { position: relative; overflow: hidden; }
+  .filebtn input { position: absolute; inset: 0; opacity: 0; }
+  #progress { display: none; }
+  .bar { height: 9px; background: var(--card2); border-radius: 6px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0%; transition: width .4s; border-radius: 6px;
+               background: linear-gradient(90deg, var(--pink), var(--cyan));
+               background-size: 200% 100%; animation: slide 1.6s linear infinite; }
+  @keyframes slide { to { background-position: -200% 0; } }
+  .barlabel { margin-top: 8px; font-size: 12px; color: var(--muted);
+              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .video { background: var(--card2); border: 1px solid var(--border);
+           border-radius: 13px; padding: 13px 14px; margin-bottom: 10px; }
+  .video .cap { font-size: 12.5px; color: var(--muted); margin: 3px 0 9px; }
+  .video .cap .tag { color: #6fb6c9; }
+  .video .author { font-weight: 650; font-size: 14px; }
+  .video a { color: var(--cyan); text-decoration: none; font-size: 12px; }
+  .badge { font-size: 10px; padding: 2px 8px; border-radius: 20px; margin-left: 6px; }
+  .badge.err { background: #3a1520; color: #ff7898; }
+  .badge.auto { background: #10333a; color: #58d5e8; }
+  .badge.tt { background: #2a1420; color: #ff6d9c; }
+  .badge.ig { background: #2a1a30; color: #d18aff; }
+  .place-row { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+  .place-row .pname { flex: 1.4; min-width: 0; padding: 8px 10px; font-size: 13px; }
+  .place-row .phint { flex: 1; min-width: 0; padding: 8px 10px; font-size: 13px; }
+  .place-row .del { background: none; border: 0; color: var(--muted); font-size: 15px; padding: 2px 4px; }
+  .addplace { background: none; border: 0; color: var(--cyan); font-size: 12px; padding: 6px 0 0; }
+  #map { height: 340px; border-radius: 13px; border: 1px solid var(--border); background: var(--card2); }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip {
+    background: var(--card2); color: var(--text); box-shadow: 0 4px 18px rgba(0,0,0,.5); }
+  .leaflet-popup-content a { color: var(--cyan); }
+  .summary { display: flex; gap: 16px; margin: 12px 2px 2px; font-size: 13px; }
+  .summary b { font-size: 16px; }
+  .summary .ok b { color: #5ce8a4; }
+  .summary .miss b { color: #ffb020; }
+  .result-item { padding: 10px 2px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .result-item:last-child { border-bottom: 0; }
+  .result-item .addr { color: var(--muted); font-size: 11px; margin-top: 1px; }
+  .downloads { display: flex; gap: 8px; flex-wrap: wrap; margin: 14px 0 4px; }
+  .note { background: #12202a; border: 1px solid #1c3a4a; border-radius: 11px;
+          padding: 11px 13px; font-size: 12px; color: #a8d8e8; margin-top: 12px; }
+  .note a { color: var(--cyan); }
+  #installTip { display: none; background: #241a2e; border: 1px solid #3c2a4e;
+                border-radius: 11px; padding: 11px 13px; font-size: 12px;
+                color: #d9c2f2; margin-bottom: 16px; }
+  #resumeTip { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Reels <span class="grad">→</span> Maps</h1>
+    <nav class="stepper">
+      <span class="crumb active" id="crumb1"><span class="dot">1</span>Add</span>
+      <span class="crumb" id="crumb2"><span class="dot">2</span>Review</span>
+      <span class="crumb" id="crumb3"><span class="dot">3</span>Map</span>
+    </nav>
+  </header>
+  <p class="sub">TikToks + Instagram Reels → one Google Maps list. Runs entirely on this phone.</p>
+
+  <div id="installTip">📲 To keep this as an app: tap <b>Share</b> → <b>Add to Home Screen</b>.</div>
+
+  <section class="card step on" id="step1">
+    <h2><span class="stepnum">1</span>Add your videos</h2>
+    <textarea id="links" placeholder="Paste TikTok or Instagram Reel links — from your Favorites, or copied out of the group chat. A data-export JSON file works too (button below)."></textarea>
+    <div class="row">
+      <button class="alt" id="pasteBtn">📋 Paste</button>
+      <button class="alt filebtn">📄 Import file<input type="file" id="file" accept=".json,.txt"></button>
+    </div>
+    <div class="row">
+      <input type="text" id="region" placeholder="Region hint, e.g. Singapore (optional)">
+      <button class="primary" id="fetchBtn" disabled>Fetch captions</button>
+    </div>
+    <div class="row"><span class="hint" id="fetchHint"></span></div>
+  </section>
+
+  <section class="card" id="progress">
+    <div class="bar"><div id="barfill"></div></div>
+    <div class="barlabel" id="barlabel"></div>
+  </section>
+
+  <section class="card step" id="step2">
+    <h2><span class="stepnum">2</span>Review the places
+        <span class="spacer"></span>
+        <button class="startover" onclick="startOver()">↺ start over</button></h2>
+    <p class="hint">Place names are pre-filled from captions where possible — fix them, add ones
+       buried in hashtags, or clear a field to skip. Second box = optional area hint.</p>
+    <div id="videos"></div>
+    <div class="row">
+      <button class="primary" id="geocodeBtn" disabled>Geocode places</button>
+      <span class="hint" id="geoHint"></span>
+    </div>
+  </section>
+
+  <section class="card step" id="step3">
+    <h2><span class="stepnum">3</span>Your map
+        <span class="spacer"></span>
+        <button class="startover" onclick="startOver()">↺ start over</button></h2>
+    <div id="map"></div>
+    <div class="summary">
+      <span class="ok"><b id="okCount">0</b> pinned</span>
+      <span class="miss" id="missWrap" style="display:none"><b id="missCount">0</b> need a manual search</span>
+    </div>
+    <div class="downloads">
+      <button class="alt" onclick="dl('csv')">⬇ CSV for My Maps</button>
+      <button class="alt" onclick="dl('kml')">⬇ KML</button>
+      <button class="alt" onclick="dl('md')">⬇ Checklist</button>
+      <button class="alt" id="shareBtn" style="display:none" onclick="shareCsv()">📤 Share CSV</button>
+    </div>
+    <div class="note">Import into Google Maps: open
+      <a href="https://mymaps.google.com" target="_blank">mymaps.google.com</a> → Create a new map
+      → Import → upload the CSV (Latitude/Longitude for position, Name for title). The map appears
+      in the Google Maps app under <b>Saved → Maps</b>.</div>
+    <div id="resolvedList"></div>
+    <div id="unresolvedBlock" style="display:none">
+      <h2 style="margin-top:18px"><span class="stepnum">!</span>Couldn't geocode</h2>
+      <p class="hint">Search these by hand — each link opens Google Maps.</p>
+      <div id="unresolvedList"></div>
+    </div>
+  </section>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const URL_RE = /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s"'<>\\]+|https?:\/\/(?:www\.)?instagram\.com\/(?:share\/)?(?:reels?|p|tv)\/[^\s"'<>\\]+/gi;
+const PIN_RE = /[📍🏠🗺]️?\s*:?\s*([^\n#@|•]{3,80})/gu;
+const AT_RE = /(?:^|\s)(?:at|@)\s+([A-Z][\w'&-]+(?:\s+[A-Z][\w'&-]+){0,5})/g;
+let videos = [], lastResults = null;
+
+/* ---------- state persistence ---------- */
+function saveState() {
+  try { localStorage.setItem('r2m', JSON.stringify(
+    {videos, results: lastResults, region: $('region').value})); } catch (e) {}
+}
+function startOver() { localStorage.removeItem('r2m'); location.reload(); }
+
+/* ---------- stepper ---------- */
+function setStep(n) {
+  for (let i = 1; i <= 3; i++) {
+    $('crumb' + i).classList.toggle('active', i === n);
+    $('crumb' + i).classList.toggle('done', i < n);
+  }
+}
+
+/* ---------- step 1: input ---------- */
+function findLinks(text) {
+  return [...new Set((text.match(URL_RE) || []).map(u => u.replace(/[.,;)]+$/, '')))];
+}
+function countLinks() {
+  const n = new Set(findLinks($('links').value).map(u => u.split('?')[0])).size;
+  $('fetchBtn').disabled = !n;
+  $('fetchBtn').textContent = n ? `Fetch ${n} video${n > 1 ? 's' : ''}` : 'Fetch captions';
+}
+$('links').addEventListener('input', countLinks);
+$('pasteBtn').addEventListener('click', async () => {
+  try {
+    $('links').value += '\n' + await navigator.clipboard.readText();
+    countLinks();
+  } catch (e) { $('fetchHint').textContent = 'Clipboard not available — paste manually.'; }
+});
+$('file').addEventListener('change', async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $('links').value += '\n' + await f.text();
+  $('fetchHint').textContent = `Loaded ${f.name}`;
+  $('fetchHint').className = 'hint found';
+  countLinks();
+});
+
+/* ---------- caption fetching (all client-side) ---------- */
+function platformOf(url) { return /instagram\.com/i.test(url) ? 'instagram' : 'tiktok'; }
+
+async function fetchTikTok(url) {
+  const r = await fetch('https://www.tiktok.com/oembed?url=' + encodeURIComponent(url));
+  const d = await r.json();
+  if (!d.title && !d.author_name) throw new Error(d.message || 'unavailable');
+  return {caption: d.title || '', author: d.author_name || ''};
+}
+
+function parseJinaInstagram(md) {
+  let author = '';
+  for (const m of md.matchAll(/\[([A-Za-z0-9._]{2,30})(?: _Verified_)?\]\(https:\/\/www\.instagram\.com\//g)) {
+    if (!['Like', 'Comment', 'Share', 'Save', 'View'].includes(m[1])) { author = m[1]; break; }
+  }
+  const boiler = /^(Title:|URL Source:|Markdown Content:|Warning:|View profile|View more on Instagram|Like$|Comment$|Share$|Save$|A post shared by|Photo by|Reel by|\d[\d,.]*[KMB]? (followers|likes|posts)|\d+ posts)/i;
+  const lines = md.split('\n').map(l => l.trim()).filter(l =>
+    l && !l.startsWith('[') && !l.startsWith('!') && !l.startsWith('=') && !l.startsWith('-') &&
+    !boiler.test(l) && !/https?:\/\//.test(l) && !/^[A-Z][a-z]+ \d{1,2}, \d{4}$/.test(l));
+  const caption = lines.sort((a, b) => b.length - a.length)[0] || '';
+  if (!caption && !author) throw new Error('no caption (private or removed?)');
+  return {caption, author};
+}
+
+async function fetchInstagram(url) {
+  let target = url.split('?')[0].replace(/\/$/, '');
+  if (!/\/share\//i.test(target)) target += '/embed/captioned/';
+  const r = await fetch('https://r.jina.ai/' + target);
+  if (!r.ok) throw new Error('reader returned ' + r.status);
+  return parseJinaInstagram(await r.text());
+}
+
+function suggestPlaces(caption) {
+  const names = [];
+  for (const m of caption.matchAll(PIN_RE)) names.push(m[1].trim().replace(/[.,:-]+$/, ''));
+  if (!names.length)
+    for (const m of caption.matchAll(AT_RE)) names.push(m[1].trim().replace(/[.,:-]+$/, ''));
+  return [...new Set(names)].slice(0, 3);
+}
+
+$('fetchBtn').addEventListener('click', async () => {
+  const urls = findLinks($('links').value);
+  $('fetchHint').textContent = '';
+  $('fetchHint').className = 'hint';
+  $('fetchBtn').disabled = true;
+  showProgress(`Fetching captions for ${urls.length} videos…`);
+  videos = [];
+  for (let i = 0; i < urls.length; i++) {
+    const url = urls[i].split('?')[0];
+    setBar(i, urls.length, url);
+    const entry = {url, platform: platformOf(url)};
+    try {
+      Object.assign(entry, entry.platform === 'instagram'
+        ? await fetchInstagram(urls[i]) : await fetchTikTok(urls[i]));
+    } catch (e) { entry.error = String(e.message || e); }
+    entry.suggested = suggestPlaces(entry.caption || '');
+    videos.push(entry);
+    setBar(i + 1, urls.length, url);
+    // pace: jina free tier ~20 req/min for instagram; tiktok is lenient
+    await sleep(entry.platform === 'instagram' ? 3200 : 400);
+  }
+  hideProgress();
+  saveState();
+  renderVideos();
+  setStep(2);
+  $('step2').classList.add('on');
+  updateGeocodeBtn();
+  $('step2').scrollIntoView({behavior: 'smooth'});
+  countLinks();
+});
+
+/* ---------- progress ---------- */
+function showProgress(label) { $('progress').style.display = 'block'; setBarLabel(label); $('barfill').style.width = '0%'; }
+function hideProgress() { $('progress').style.display = 'none'; }
+function setBarLabel(t) { $('barlabel').textContent = t; }
+function setBar(done, total, current) {
+  $('barfill').style.width = Math.round(100 * done / total) + '%';
+  setBarLabel(`${done}/${total}` + (current ? ` — ${current}` : ''));
+}
+
+/* ---------- step 2: review ---------- */
+function placeRow(name = '', hint = '', auto = false) {
+  const row = document.createElement('div');
+  row.className = 'place-row';
+  row.innerHTML = `<input type="text" class="pname" placeholder="Place name">
+    <input type="text" class="phint" placeholder="Area (optional)">
+    ${auto ? '<span class="badge auto">auto</span>' : ''}
+    <button class="del" title="Remove">✕</button>`;
+  row.querySelector('.pname').value = name;
+  row.querySelector('.phint').value = hint;
+  row.querySelector('.del').onclick = () => { row.remove(); updateGeocodeBtn(); };
+  return row;
+}
+
+function prettyCaption(text) {
+  const span = document.createElement('span');
+  text.split(/(#[\wÀ-￿]+)/g).forEach(part => {
+    const el = document.createElement(part.startsWith('#') ? 'b' : 'span');
+    if (part.startsWith('#')) el.className = 'tag';
+    el.textContent = part;
+    span.appendChild(el);
+  });
+  return span;
+}
+
+function renderVideos() {
+  const box = $('videos');
+  box.innerHTML = '';
+  videos.forEach((v, i) => {
+    const div = document.createElement('div');
+    div.className = 'video';
+    const head = document.createElement('div');
+    if (v.error) {
+      head.innerHTML = `<a href="${v.url}" target="_blank">${v.url}</a>
+                        <span class="badge err">unavailable</span>`;
+      div.appendChild(head);
+      const rows = document.createElement('div');
+      rows.appendChild(placeRow());
+      div.appendChild(rows);
+    } else {
+      const plat = v.platform === 'instagram'
+        ? '<span class="badge ig">📸 reel</span>' : '<span class="badge tt">🎵 tiktok</span>';
+      head.innerHTML = `<span class="author">@${v.author || '?'}</span>${plat}
+                        &nbsp;<a href="${v.url}" target="_blank">open ↗</a>`;
+      const cap = document.createElement('div');
+      cap.className = 'cap';
+      cap.appendChild(prettyCaption(v.caption || '(no caption)'));
+      div.appendChild(head);
+      div.appendChild(cap);
+      const rows = document.createElement('div');
+      (v.suggested && v.suggested.length ? v.suggested : ['']).forEach(s =>
+        rows.appendChild(placeRow(s, '', !!s)));
+      div.appendChild(rows);
+      const add = document.createElement('button');
+      add.className = 'addplace';
+      add.textContent = '+ add place';
+      add.onclick = () => { rows.appendChild(placeRow()); updateGeocodeBtn(); };
+      div.appendChild(add);
+    }
+    div.dataset.index = i;
+    box.appendChild(div);
+  });
+}
+
+function collectPlaces() {
+  const region = $('region').value.trim();
+  const places = [];
+  document.querySelectorAll('#videos .video').forEach(div => {
+    const v = videos[+div.dataset.index];
+    div.querySelectorAll('.place-row').forEach(row => {
+      const name = row.querySelector('.pname').value.trim();
+      if (!name) return;
+      const hint = row.querySelector('.phint').value.trim() || region;
+      places.push({place: name, query: hint ? `${name}, ${hint}` : name,
+                   source_url: v.url, note: (v.caption || '').slice(0, 150)});
+    });
+  });
+  return places;
+}
+
+function updateGeocodeBtn() {
+  const n = collectPlaces().length;
+  $('geocodeBtn').textContent = n ? `Geocode ${n} place${n > 1 ? 's' : ''}` : 'Geocode places';
+  $('geocodeBtn').disabled = !n;
+}
+$('videos').addEventListener('input', updateGeocodeBtn);
+
+/* ---------- step 3: geocode + outputs ---------- */
+async function nominatim(q) {
+  const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='
+                        + encodeURIComponent(q));
+  const hits = await r.json();
+  return hits[0] || null;
+}
+
+async function geocodeOne(place) {
+  const q = place.query || place.place;
+  const candidates = [q];
+  if (q.includes(',')) candidates.push(q.replace(/,/g, ' '));
+  if (!candidates.includes(place.place)) candidates.push(place.place);
+  for (let i = 0; i < candidates.length; i++) {
+    try {
+      const hit = await nominatim(candidates[i]);
+      if (hit) return hit;
+    } catch (e) {}
+    await sleep(1100); // Nominatim policy: max 1 req/sec
+  }
+  return null;
+}
+
+$('geocodeBtn').addEventListener('click', async () => {
+  const places = collectPlaces();
+  if (!places.length) return;
+  $('geocodeBtn').disabled = true;
+  showProgress(`Geocoding ${places.length} places (1/sec, OpenStreetMap)…`);
+  const resolved = [], unresolved = [];
+  for (let i = 0; i < places.length; i++) {
+    setBar(i, places.length, places[i].place);
+    const hit = await geocodeOne(places[i]);
+    if (hit) {
+      resolved.push({...places[i], lat: +hit.lat, lon: +hit.lon,
+                     address: hit.display_name || ''});
+    } else unresolved.push(places[i]);
+    setBar(i + 1, places.length, places[i].place);
+  }
+  hideProgress();
+  lastResults = {resolved, unresolved};
+  saveState();
+  setStep(3);
+  $('step3').classList.add('on');
+  renderResults(lastResults);
+  $('step3').scrollIntoView({behavior: 'smooth'});
+  $('geocodeBtn').disabled = false;
+});
+
+let lmap, layer;
+function renderResults({resolved, unresolved}) {
+  if (!lmap) {
+    lmap = L.map('map');
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+      attribution: '© OpenStreetMap © CARTO', subdomains: 'abcd', maxZoom: 20,
+    }).addTo(lmap);
+  }
+  lmap.invalidateSize();
+  if (layer) layer.remove();
+  layer = L.layerGroup().addTo(lmap);
+  const pts = [];
+  resolved.forEach(p => {
+    pts.push([p.lat, p.lon]);
+    L.marker([p.lat, p.lon]).addTo(layer).bindPopup(
+      `<b>${p.place}</b><br>${(p.note || '').slice(0, 80)}<br>` +
+      `<a href="${p.source_url}" target="_blank">source</a> · ` +
+      `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query || p.place)}" target="_blank">Google Maps</a>`);
+  });
+  if (pts.length) lmap.fitBounds(pts, {padding: [35, 35], maxZoom: 15});
+  else lmap.setView([1.29, 103.85], 11);
+
+  $('okCount').textContent = resolved.length;
+  $('missWrap').style.display = unresolved.length ? 'inline' : 'none';
+  $('missCount').textContent = unresolved.length;
+  $('resolvedList').innerHTML = resolved.map(p =>
+    `<div class="result-item">📍 <b>${p.place}</b><div class="addr">matched: ${p.address}</div></div>`).join('');
+  $('unresolvedBlock').style.display = unresolved.length ? 'block' : 'none';
+  $('unresolvedList').innerHTML = unresolved.map(p =>
+    `<div class="result-item">❓ <b>${p.place}</b> —
+       <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query || p.place)}"
+          target="_blank" style="color:var(--cyan)">search ↗</a></div>`).join('');
+  if (navigator.canShare) $('shareBtn').style.display = 'inline-block';
+}
+
+/* ---------- file outputs (built on-device) ---------- */
+function csvText() {
+  const esc = s => `"${String(s).replace(/"/g, '""')}"`;
+  const rows = [['Name', 'Latitude', 'Longitude', 'Address', 'Source', 'Notes']];
+  (lastResults?.resolved || []).forEach(p =>
+    rows.push([p.place, p.lat, p.lon, p.address, p.source_url, p.note]));
+  return rows.map(r => r.map(esc).join(',')).join('\r\n');
+}
+function kmlText() {
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const marks = (lastResults?.resolved || []).map(p =>
+    `    <Placemark>\n      <name>${esc(p.place)}</name>\n` +
+    `      <description>${esc((p.note || '') + '\n\nFrom: ' + p.source_url)}</description>\n` +
+    `      <Point><coordinates>${p.lon},${p.lat},0</coordinates></Point>\n    </Placemark>`);
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2">\n` +
+         `  <Document>\n    <name>reels-places</name>\n${marks.join('\n')}\n  </Document>\n</kml>\n`;
+}
+function mdText() {
+  const g = p => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(p.query || p.place);
+  let out = '# Places from your TikToks & Reels\n\n';
+  (lastResults?.resolved || []).forEach(p => out += `- [ ] [${p.place}](${g(p)}) — [source](${p.source_url})\n`);
+  const un = lastResults?.unresolved || [];
+  if (un.length) {
+    out += '\n## Couldn\'t geocode\n\n';
+    un.forEach(p => out += `- [ ] [${p.place}](${g(p)}) — [source](${p.source_url})\n`);
+  }
+  return out;
+}
+const FILES = {
+  csv: () => ['reels-places.csv', csvText(), 'text/csv'],
+  kml: () => ['reels-places.kml', kmlText(), 'application/vnd.google-earth.kml+xml'],
+  md:  () => ['reels-places.md', mdText(), 'text/markdown'],
+};
+function dl(kind) {
+  const [name, text, type] = FILES[kind]();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type}));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+async function shareCsv() {
+  const [name, text, type] = FILES.csv();
+  const file = new File([text], name, {type});
+  if (navigator.canShare && navigator.canShare({files: [file]})) {
+    try { await navigator.share({files: [file], title: 'Places from Reels'}); } catch (e) {}
+  } else dl('csv');
+}
+
+/* ---------- boot: restore state, install tip, SW ---------- */
+(function boot() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('r2m') || 'null');
+    if (saved?.videos?.length) {
+      videos = saved.videos;
+      $('region').value = saved.region || '';
+      renderVideos();
+      $('step2').classList.add('on');
+      setStep(2);
+      updateGeocodeBtn();
+      if (saved.results) {
+        lastResults = saved.results;
+        $('step3').classList.add('on');
+        setStep(3);
+        renderResults(lastResults);
+      }
+    }
+  } catch (e) {}
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (!standalone && /iPhone|iPad|Android/i.test(navigator.userAgent))
+    $('installTip').style.display = 'block';
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
