@@ -1,36 +1,30 @@
-# Putting the mobile app online (one-time, ~2 minutes)
+# Deployment
 
-Everything in this folder is static — HTML, icons, a manifest, a service
-worker. It runs 100% in the phone's browser, so ANY static host works and
-your Mac never needs to be on. Two easy options:
+**LIVE** since 2026-07-06 at **https://philduggan88.github.io/reels-maps/**
+(GitHub Pages, repo https://github.com/philduggan88/reels-maps — this folder
+IS the git repo).
 
-## Option A — GitHub Pages (recommended, free, permanent URL)
-
-1. Go to https://github.com/new → name it e.g. `reels-maps` → **Public** → Create.
-2. On the new repo page: *uploading an existing file* → drag in everything in
-   this folder (`index.html`, `manifest.webmanifest`, `sw.js`, the three
-   `icon-*.png`) → Commit.
-3. Repo **Settings → Pages** → Source: *Deploy from a branch* → Branch:
-   `main`, folder `/ (root)` → Save.
-4. After ~1 minute the app is live at
-   `https://<your-username>.github.io/reels-maps/`.
-
-## Option B — Netlify Drop
-
-Log in at https://app.netlify.com/drop and drag this whole `mobile/` folder
-onto the page. Instant URL (you can rename it in Site settings).
-
-## Then, on your phone
+## On your phone
 
 Open the URL in Safari → **Share → Add to Home Screen**. It installs with the
 pin icon, launches full-screen like a native app, remembers your work between
 launches, and works with the Mac completely off.
 
+## Updating the app
+
+1. Edit files here, and bump the `CACHE` name in `sw.js` (v1 → v2 → …) so
+   installed phones pick up the new version.
+2. Commit and push (token lives in `~/.config/gh/hosts.yml`, no credential
+   helper, so):
+   ```bash
+   cd ~/tiktok-to-maps/mobile
+   git add -A && git commit -m "…"
+   TOKEN=$(sed -n 's/.*oauth_token: *//p' ~/.config/gh/hosts.yml | head -1)
+   git -c http.extraHeader="Authorization: Basic $(printf 'x-access-token:%s' "$TOKEN" | base64)" push
+   ```
+3. Pages redeploys automatically in ~1 minute.
+
 ## Notes
 
-- To update the app later, just re-upload the changed `index.html`
-  (and bump the `CACHE` name in `sw.js` so phones pick it up).
-- Nothing personal is in these files — your links, places and results live
-  only in the phone's browser storage.
-- If Claude Code is set up with a GitHub token later, it can do all of the
-  above (and future updates) for you.
+- Nothing personal is in the repo — your links, places and results live only
+  in the phone's browser storage.
