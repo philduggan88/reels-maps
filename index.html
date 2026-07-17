@@ -197,7 +197,9 @@
 <script>
 const $ = id => document.getElementById(id);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const URL_RE = /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s"'<>\\]+|https?:\/\/(?:www\.)?instagram\.com\/(?:share\/)?(?:reels?|p|tv)\/[^\s"'<>\\]+/gi;
+const escHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                             .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const URL_RE = /https?:\/\/(?:www\.|m\.|vm\.|vt\.)?tiktok\.com\/[^\s"'<>\\]+|https?:\/\/(?:www\.)?tiktokv\.com\/share\/video\/[^\s"'<>\\]+|https?:\/\/(?:www\.)?instagram\.com\/(?:share\/)?(?:reels?|p|tv)\/[^\s"'<>\\]+/gi;
 const PIN_RE = /[📍🏠🗺]️?\s*:?\s*([^\n#@|•]{3,80})/gu;
 const AT_RE = /(?:^|\s)(?:at|@)\s+([A-Z][\w'&-]+(?:\s+[A-Z][\w'&-]+){0,5})/g;
 let videos = [], lastResults = null;
@@ -283,7 +285,12 @@ function suggestPlaces(caption) {
 }
 
 $('fetchBtn').addEventListener('click', async () => {
-  const urls = findLinks($('links').value);
+  // dedupe by query-stripped URL, same as countLinks counts
+  const seen = new Set(), urls = [];
+  for (const u of findLinks($('links').value)) {
+    const key = u.split('?')[0];
+    if (!seen.has(key)) { seen.add(key); urls.push(u); }
+  }
   $('fetchHint').textContent = '';
   $('fetchHint').className = 'hint';
   $('fetchBtn').disabled = true;
@@ -332,7 +339,7 @@ function placeRow(name = '', hint = '', auto = false) {
     <button class="del" title="Remove">✕</button>`;
   row.querySelector('.pname').value = name;
   row.querySelector('.phint').value = hint;
-  row.querySelector('.del').onclick = () => { row.remove(); updateGeocodeBtn(); };
+  row.querySelector('.del').onclick = () => { row.remove(); updateGeocodeBtn(); queueSaveEdits(); };
   return row;
 }
 
@@ -364,7 +371,7 @@ function renderVideos() {
     } else {
       const plat = v.platform === 'instagram'
         ? '<span class="badge ig">📸 reel</span>' : '<span class="badge tt">🎵 tiktok</span>';
-      head.innerHTML = `<span class="author">@${v.author || '?'}</span>${plat}
+      head.innerHTML = `<span class="author">@${escHtml(v.author || '?')}</span>${plat}
                         &nbsp;<a href="${v.url}" target="_blank">open ↗</a>`;
       const cap = document.createElement('div');
       cap.className = 'cap';
@@ -407,7 +414,19 @@ function updateGeocodeBtn() {
   $('geocodeBtn').textContent = n ? `Geocode ${n} place${n > 1 ? 's' : ''}` : 'Geocode places';
   $('geocodeBtn').disabled = !n;
 }
-$('videos').addEventListener('input', updateGeocodeBtn);
+let editSaveTimer;
+function queueSaveEdits() {
+  clearTimeout(editSaveTimer);
+  editSaveTimer = setTimeout(() => {
+    document.querySelectorAll('#videos .video').forEach(div => {
+      const v = videos[+div.dataset.index];
+      v.suggested = [...div.querySelectorAll('.place-row .pname')]
+        .map(inp => inp.value.trim()).filter(Boolean);
+    });
+    saveState();
+  }, 600);
+}
+$('videos').addEventListener('input', () => { updateGeocodeBtn(); queueSaveEdits(); });
 
 /* ---------- step 3: geocode + outputs ---------- */
 async function nominatim(q) {
@@ -423,11 +442,10 @@ async function geocodeOne(place) {
   if (q.includes(',')) candidates.push(q.replace(/,/g, ' '));
   if (!candidates.includes(place.place)) candidates.push(place.place);
   for (let i = 0; i < candidates.length; i++) {
-    try {
-      const hit = await nominatim(candidates[i]);
-      if (hit) return hit;
-    } catch (e) {}
-    await sleep(1100); // Nominatim policy: max 1 req/sec
+    let hit = null;
+    try { hit = await nominatim(candidates[i]); } catch (e) {}
+    await sleep(1100); // Nominatim policy: max 1 req/sec — space every request, hit or miss
+    if (hit) return hit;
   }
   return null;
 }
@@ -472,7 +490,7 @@ function renderResults({resolved, unresolved}) {
   resolved.forEach(p => {
     pts.push([p.lat, p.lon]);
     L.marker([p.lat, p.lon]).addTo(layer).bindPopup(
-      `<b>${p.place}</b><br>${(p.note || '').slice(0, 80)}<br>` +
+      `<b>${escHtml(p.place)}</b><br>${escHtml((p.note || '').slice(0, 80))}<br>` +
       `<a href="${p.source_url}" target="_blank">source</a> · ` +
       `<a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query || p.place)}" target="_blank">Google Maps</a>`);
   });
@@ -483,10 +501,10 @@ function renderResults({resolved, unresolved}) {
   $('missWrap').style.display = unresolved.length ? 'inline' : 'none';
   $('missCount').textContent = unresolved.length;
   $('resolvedList').innerHTML = resolved.map(p =>
-    `<div class="result-item">📍 <b>${p.place}</b><div class="addr">matched: ${p.address}</div></div>`).join('');
+    `<div class="result-item">📍 <b>${escHtml(p.place)}</b><div class="addr">matched: ${escHtml(p.address)}</div></div>`).join('');
   $('unresolvedBlock').style.display = unresolved.length ? 'block' : 'none';
   $('unresolvedList').innerHTML = unresolved.map(p =>
-    `<div class="result-item">❓ <b>${p.place}</b> —
+    `<div class="result-item">❓ <b>${escHtml(p.place)}</b> —
        <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.query || p.place)}"
           target="_blank" style="color:var(--cyan)">search ↗</a></div>`).join('');
   if (navigator.canShare) $('shareBtn').style.display = 'inline-block';

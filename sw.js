@@ -2,7 +2,7 @@
 // refresh the cache in the background so updates arrive on the next open.
 const CACHE = "reels-maps-v2";
 const SHELL = ["./", "./index.html", "./manifest.webmanifest",
-               "./icon-192.png", "./icon-512.png",
+               "./icon-180.png", "./icon-192.png", "./icon-512.png",
                "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
                "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"];
 
@@ -26,7 +26,9 @@ self.addEventListener("fetch", e => {
           if (resp.ok) caches.open(CACHE).then(c => c.put(e.request, resp.clone()));
           return resp;
         })
-        .catch(() => hit);
+        .catch(() => hit || new Response("Offline and not cached.",
+          {status: 503, statusText: "Service Unavailable",
+           headers: {"Content-Type": "text/plain"}}));
       return hit || refetch;
     })
   );
